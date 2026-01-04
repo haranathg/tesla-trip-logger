@@ -347,13 +347,28 @@ def poll_vehicle():
 
                     # Trip detection
                     if driving and current_trip is None:
-                        address = reverse_geocode(lat, lng) if lat and lng else 'Unknown'
+                        # Wait for valid GPS coordinates if not available
+                        start_lat, start_lng = lat, lng
+                        if not start_lat or not start_lng:
+                            # Try to get coordinates from a fresh API call
+                            for retry in range(3):
+                                time.sleep(2)
+                                fresh_data = get_vehicle_data(vehicle_id)
+                                if fresh_data and fresh_data.get('online'):
+                                    fresh_drive = fresh_data.get('drive_state', {})
+                                    start_lat = fresh_drive.get('latitude')
+                                    start_lng = fresh_drive.get('longitude')
+                                    if start_lat and start_lng:
+                                        logger.info(f"Got GPS coordinates on retry {retry + 1}")
+                                        break
+
+                        address = reverse_geocode(start_lat, start_lng) if start_lat and start_lng else 'Unknown'
                         conn = sqlite3.connect(DB_PATH)
                         c = conn.cursor()
                         c.execute('''
                             INSERT INTO trips (start_time, start_lat, start_lng, start_address, start_odometer, start_battery, status)
                             VALUES (?, ?, ?, ?, ?, ?, 'in_progress')
-                        ''', (datetime.now().isoformat(), lat, lng, address, odometer, battery))
+                        ''', (datetime.now().isoformat(), start_lat, start_lng, address, odometer, battery))
                         current_trip = c.lastrowid
                         last_odometer = odometer
                         start_battery = battery
@@ -362,7 +377,22 @@ def poll_vehicle():
                         logger.info(f"Trip {current_trip} started at {address}")
 
                     elif not driving and current_trip is not None:
-                        address = reverse_geocode(lat, lng) if lat and lng else 'Unknown'
+                        # Wait for valid GPS coordinates if not available
+                        end_lat, end_lng = lat, lng
+                        if not end_lat or not end_lng:
+                            # Try to get coordinates from a fresh API call
+                            for retry in range(3):
+                                time.sleep(2)
+                                fresh_data = get_vehicle_data(vehicle_id)
+                                if fresh_data and fresh_data.get('online'):
+                                    fresh_drive = fresh_data.get('drive_state', {})
+                                    end_lat = fresh_drive.get('latitude')
+                                    end_lng = fresh_drive.get('longitude')
+                                    if end_lat and end_lng:
+                                        logger.info(f"Got GPS coordinates on retry {retry + 1}")
+                                        break
+
+                        address = reverse_geocode(end_lat, end_lng) if end_lat and end_lng else 'Unknown'
                         distance = (odometer - last_odometer) if odometer and last_odometer else 0
 
                         conn = sqlite3.connect(DB_PATH)
@@ -377,7 +407,7 @@ def poll_vehicle():
                             SET end_time = ?, end_lat = ?, end_lng = ?, end_address = ?,
                                 distance_miles = ?, duration_minutes = ?, end_odometer = ?, end_battery = ?, status = 'completed'
                             WHERE id = ?
-                        ''', (datetime.now().isoformat(), lat, lng, address, distance, duration, odometer, battery, current_trip))
+                        ''', (datetime.now().isoformat(), end_lat, end_lng, address, distance, duration, odometer, battery, current_trip))
                         conn.commit()
                         conn.close()
                         logger.info(f"Trip {current_trip} ended: {distance:.1f}mi, {duration:.0f}min, Battery: {start_battery}%>{battery}%")
@@ -412,19 +442,20 @@ DASHBOARD_HTML = '''
         .stat-card { background: #16213e; padding: 15px 20px; border-radius: 10px; min-width: 130px; }
         .stat-value { font-size: 1.8em; color: #e94560; }
         .stat-label { color: #888; font-size: 0.85em; }
-        .vehicle-status { background: #16213e; padding: 20px; border-radius: 10px; margin-bottom: 20px; }
-        .vehicle-status h3 { color: #4ecca3; margin-bottom: 10px; }
-        .vehicle-info { display: flex; gap: 30px; flex-wrap: wrap; }
-        .vehicle-info div { }
-        .vehicle-info .label { color: #888; font-size: 0.85em; }
-        .vehicle-info .value { font-size: 1.3em; color: #fff; }
+        .status-bar { display: flex; gap: 15px; align-items: center; flex-wrap: wrap; background: #16213e; padding: 15px 20px; border-radius: 10px; margin-bottom: 20px; }
+        .status-bar .stat { }
+        .status-bar .label { color: #888; font-size: 0.75em; }
+        .status-bar .value { font-size: 1.2em; color: #fff; }
+        .status-bar .value.highlight { color: #e94560; }
+        .status-bar .refresh-btn { margin-left: auto; }
+        .status-bar .divider { width: 1px; height: 30px; background: #333; }
         table { width: 100%; border-collapse: collapse; background: #16213e; border-radius: 10px; overflow: hidden; }
         th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #1a1a2e; }
         th { background: #0f3460; color: #e94560; }
         tr:hover { background: #1a1a40; }
         .status-completed { color: #4ecca3; }
         .status-in_progress { color: #ffc107; }
-        .refresh-btn { background: #e94560; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; margin-bottom: 20px; }
+        .refresh-btn { background: #e94560; color: white; border: none; padding: 8px 16px; border-radius: 5px; cursor: pointer; font-size: 0.85em; }
         .refresh-btn:hover { background: #ff6b6b; }
         .address { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .updated { color: #888; font-size: 0.8em; margin-bottom: 15px; }
@@ -435,45 +466,36 @@ DASHBOARD_HTML = '''
 <body>
     <h1>Tesla Trip Logger</h1>
     <p class="updated">Last updated: {{ now }} (auto-refreshes every 60s)</p>
-    <button class="refresh-btn" onclick="location.reload()">Refresh Now</button>
 
-    {% if vehicle %}
-    <div class="vehicle-status">
-        <h3>Current Vehicle Status</h3>
-        <div class="vehicle-info">
-            <div>
-                <div class="label">Odometer</div>
-                <div class="value">{{ "%.1f"|format((vehicle.odometer or 0) * 0.621371) }} mi</div>
-            </div>
-            <div>
-                <div class="label">Battery</div>
-                <div class="value battery">{{ vehicle.battery_level or 0 }}%</div>
-            </div>
-            <div>
-                <div class="label">Range</div>
-                <div class="value">{{ "%.0f"|format(vehicle.battery_range or 0) }} mi</div>
-            </div>
-            <div>
-                <div class="label">State</div>
-                <div class="value">{{ vehicle.state or 'Unknown' }}</div>
-            </div>
+    <div class="status-bar">
+        {% if vehicle %}
+        <div class="stat">
+            <div class="label">Odometer</div>
+            <div class="value">{{ "%.1f"|format(vehicle.odometer or 0) }} mi</div>
         </div>
-    </div>
-    {% endif %}
-
-    <div class="stats">
-        <div class="stat-card">
-            <div class="stat-value">{{ total_trips }}</div>
-            <div class="stat-label">Total Trips</div>
+        <div class="stat">
+            <div class="label">Battery</div>
+            <div class="value battery">{{ vehicle.battery_level or 0 }}%</div>
         </div>
-        <div class="stat-card">
-            <div class="stat-value">{{ "%.1f"|format(total_miles * 0.621371) }}</div>
-            <div class="stat-label">Total Miles</div>
+        <div class="stat">
+            <div class="label">Range</div>
+            <div class="value">{{ "%.0f"|format(vehicle.battery_range or 0) }} mi</div>
         </div>
-        <div class="stat-card">
-            <div class="stat-value">{{ "%.1f"|format(total_hours) }}</div>
-            <div class="stat-label">Total Hours</div>
+        <div class="stat">
+            <div class="label">State</div>
+            <div class="value">{{ vehicle.state or 'Unknown' }}</div>
         </div>
+        <div class="divider"></div>
+        {% endif %}
+        <div class="stat">
+            <div class="label">Total Trips</div>
+            <div class="value highlight">{{ total_trips }}</div>
+        </div>
+        <div class="stat">
+            <div class="label">Total Hours</div>
+            <div class="value highlight">{{ "%.1f"|format(total_hours) }}</div>
+        </div>
+        <button class="refresh-btn" onclick="location.reload()">Refresh</button>
     </div>
 
     <h2>Recent Trips</h2>
@@ -495,7 +517,7 @@ DASHBOARD_HTML = '''
                 <td>{{ trip.date }}</td>
                 <td class="address" title="{{ trip.start_address }}">{{ trip.start_address }}</td>
                 <td class="address" title="{{ trip.end_address }}">{{ trip.end_address or "-" }}</td>
-                <td>{{ "%.1f"|format((trip.distance or 0) * 0.621371) }} mi</td>
+                <td>{{ "%.1f"|format(trip.distance or 0) }} mi</td>
                 <td>{{ "%.0f"|format(trip.duration or 0) }} min</td>
                 <td>
                     <span class="battery">{{ trip.start_battery or "?" }}% to {{ trip.end_battery or "?" }}%</span>
@@ -503,7 +525,7 @@ DASHBOARD_HTML = '''
                     <br><span class="battery-used">(-{{ trip.start_battery - trip.end_battery }}%)</span>
                     {% endif %}
                 </td>
-                <td>{{ "%.0f"|format((trip.end_odometer or 0) * 0.621371) }} mi</td>
+                <td>{{ "%.0f"|format(trip.end_odometer or 0) }} mi</td>
             </tr>
             {% endfor %}
             {% if not trips %}
