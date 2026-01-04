@@ -443,7 +443,7 @@ DASHBOARD_HTML = '''
         <div class="vehicle-info">
             <div>
                 <div class="label">Odometer</div>
-                <div class="value">{{ "%.1f"|format(vehicle.odometer or 0) }} mi</div>
+                <div class="value">{{ "%.1f"|format((vehicle.odometer or 0) * 0.621371) }} mi</div>
             </div>
             <div>
                 <div class="label">Battery</div>
@@ -467,7 +467,7 @@ DASHBOARD_HTML = '''
             <div class="stat-label">Total Trips</div>
         </div>
         <div class="stat-card">
-            <div class="stat-value">{{ "%.1f"|format(total_miles) }}</div>
+            <div class="stat-value">{{ "%.1f"|format(total_miles * 0.621371) }}</div>
             <div class="stat-label">Total Miles</div>
         </div>
         <div class="stat-card">
@@ -495,7 +495,7 @@ DASHBOARD_HTML = '''
                 <td>{{ trip.date }}</td>
                 <td class="address" title="{{ trip.start_address }}">{{ trip.start_address }}</td>
                 <td class="address" title="{{ trip.end_address }}">{{ trip.end_address or "-" }}</td>
-                <td>{{ "%.1f"|format(trip.distance or 0) }} mi</td>
+                <td>{{ "%.1f"|format((trip.distance or 0) * 0.621371) }} mi</td>
                 <td>{{ "%.0f"|format(trip.duration or 0) }} min</td>
                 <td>
                     <span class="battery">{{ trip.start_battery or "?" }}% to {{ trip.end_battery or "?" }}%</span>
@@ -503,7 +503,7 @@ DASHBOARD_HTML = '''
                     <br><span class="battery-used">(-{{ trip.start_battery - trip.end_battery }}%)</span>
                     {% endif %}
                 </td>
-                <td>{{ "%.0f"|format(trip.end_odometer or 0) }} mi</td>
+                <td>{{ "%.0f"|format((trip.end_odometer or 0) * 0.621371) }} mi</td>
             </tr>
             {% endfor %}
             {% if not trips %}
