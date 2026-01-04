@@ -1,0 +1,18 @@
+services:
+  tesla-trip-logger:
+    build: .
+    container_name: tesla-trip-logger
+    restart: always
+    environment:
+      - TESLA_ACCESS_TOKEN=${TESLA_ACCESS_TOKEN}
+      - TESLA_REFRESH_TOKEN=${TESLA_REFRESH_TOKEN}
+      - TESLA_CLIENT_ID=${TESLA_CLIENT_ID}
+      - POLL_INTERVAL=300
+      - TZ=America/Los_Angeles
+    ports:
+      - 5050:5000
+    volumes:
+      - ./data:/data
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
