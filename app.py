@@ -186,7 +186,7 @@ def get_vehicle_data(vehicle_id=None):
         resp = requests.get(
             f'{TESLA_API_HOST}/api/1/vehicles/{vehicle_id}/vehicle_data',
             headers=headers,
-            params={'endpoints': 'drive_state;charge_state;vehicle_state'},
+            params={'endpoints': 'location_data;drive_state;charge_state;vehicle_state'},
             timeout=30
         )
 
